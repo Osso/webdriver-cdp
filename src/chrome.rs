@@ -183,6 +183,16 @@ pub async fn find_chrome_binary() -> Result<String> {
     download_chrome_for_testing().await
 }
 
+/// Chrome stderr goes to ours: an unread pipe fills at 64 KiB and blocks Chrome.
+fn spawn_chrome(chrome_bin: &str, args: &[String]) -> Result<Child> {
+    Command::new(chrome_bin)
+        .args(args)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::inherit())
+        .spawn()
+        .context(format!("Failed to launch Chrome from {}", chrome_bin))
+}
+
 impl Chrome {
     /// Launch Chrome with CDP enabled.
     pub async fn launch(debug_port: u16) -> Result<Self> {
@@ -193,12 +203,7 @@ impl Chrome {
             chrome_bin, debug_port
         );
 
-        let process = Command::new(&chrome_bin)
-            .args(chrome_args(debug_port))
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::piped())
-            .spawn()
-            .context(format!("Failed to launch Chrome from {}", chrome_bin))?;
+        let process = spawn_chrome(&chrome_bin, &chrome_args(debug_port))?;
 
         info!("Chrome launched with PID {}", process.id());
         Ok(Self {
@@ -337,6 +342,22 @@ mod tests {
         assert!(args.contains(&"--remote-debugging-port=9222".to_string()));
         assert!(args.contains(&"--no-sandbox".to_string()));
         assert!(args.contains(&"--ignore-certificate-errors".to_string()));
+    }
+
+    #[test]
+    fn chrome_is_not_blocked_by_stderr_output() {
+        let dir = std::env::temp_dir().join(format!("webdriver-cdp-stderr-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let done = dir.join("done");
+        let script = format!(
+            "head -c 200000 /dev/zero | tr '\\0' . >&2; touch {}",
+            done.display()
+        );
+        let mut child = spawn_chrome("sh", &["-c".to_string(), script]).unwrap();
+        let status = child.wait().unwrap();
+        assert!(status.success());
+        assert!(done.exists(), "Chrome stand-in blocked writing stderr");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
