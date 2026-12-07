@@ -183,7 +183,7 @@ pub async fn find_chrome_binary() -> Result<String> {
     download_chrome_for_testing().await
 }
 
-/// Chrome stderr goes to ours: an unread pipe fills at 64 KiB and blocks Chrome.
+/// Chrome stderr goes to ours: an unread pipe fills (8 KiB once root exceeds pipe-user-pages-soft) and blocks Chrome.
 fn spawn_chrome(chrome_bin: &str, args: &[String]) -> Result<Child> {
     Command::new(chrome_bin)
         .args(args)
