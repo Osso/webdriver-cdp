@@ -150,7 +150,6 @@ impl CdpSession {
     }
 
     /// Subscribe to CDP events.
-    #[allow(dead_code)]
     pub fn subscribe_events(&self) -> broadcast::Receiver<Value> {
         self.event_tx.subscribe()
     }
